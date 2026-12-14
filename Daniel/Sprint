@@ -1,34 +1,51 @@
 #include    <stdio.h>
 #include    <math.h>
+#include    <string.h>
+#include <stdlib.h>
+
+#define NUM_SENSORES 3
+
+void limpar_buffer();
+float desvio(float lista[], int quant);
+void valores(int *quant, int inserir, char sensor[][10], int valor[], int instante[],int id[], float temp[], int ganho[], int desvio[]);
+void leituras(int quant, int id[], int instante[], int valor[], float temp[]);
+void estatisticas(int quant, int id[], float temp[], int instante[]);
+
+int main()
+{
+int quant=0;
+int inserir=0;
+char sensor[NUM_SENSORES][10]={"TEMP1","TEMP2","TEMP3"};
+int ganho[NUM_SENSORES]={260,250,240};
+int desvio[NUM_SENSORES]={-20,-15,-10};
+
+    printf("\nSistema de Monitorização de Temperatura\n========================================\n");
+    while (inserir<=0)
+    {
+        printf("Digite o número de valores a inserir: ");
+        if(scanf("%d", &inserir)!=1 || inserir<=0)
+        {
+            printf("Valor inválido!\nPor favor insira um número inteiro maior que 0.\n");
+            limpar_buffer();
+        }
+        else
+        {
+            limpar_buffer();
+        }
+    }
+int id[inserir];
+int instante[inserir];
+int valor[inserir];
+float temp[inserir];
+    valores(&quant, inserir, sensor, valor, instante, id, temp, ganho, desvio);
+    leituras(quant, id, instante, valor, temp);
+    estatisticas(quant, id, temp, instante);
+}
+
 //Limpa o Buffer
 void limpar_buffer()
 {
     while(getchar()!='\n');
-}
-// Converter um valor do sensor em temperatura
-float converter(int x)
-{
-    return (260.0*x)/1023 - 20;
-}
-// Validar se a temperatura é dentro da Gama
-int validar(float x)
-{
-    if(x<-10||x>190)
-    {
-        return 1;
-    }
-    else 
-    {
-        return 0;
-    }
-}
-// Apresentação das temperaturas calculadas
-void ler_valores(float lista[],int quant)
-{
-      for (int i=0; i<quant; i++)
-            {
-                printf("Valor %d: %.2fºC\n",i+1,lista[i]);
-            }
 }
 // Cálculo do Desvio
 float desvio(float lista[], int quant)
@@ -45,124 +62,220 @@ float desvio(float lista[], int quant)
             }
             return sqrt(soma_quadrados/quant);
 }
-// Cálculo da temperatura máxima
-float max(float lista[],int quant)
+//Recolha de Valores
+void valores(int *quant, int inserir, char sensor[][10], int valor[], int instante[],int id[], float temp[], int ganho[], int desvio[])
 {
-    float max=lista[0];
-    for(int i=0; i<quant; i++)
+        while(*quant<inserir)
     {
-        if (lista[i]>max)
+        int validar=0;
+        int confirm_id;
+        int confirm_inst;
+        int confirm_valor;
+        int encontrado=0;
+        int duplicado=0;
+        float confirm_temp;
+        char entrada[100];
+        char *confirm;
+        printf("Digite os valores da seguinte forma(tempx instante valor): ");
+        fgets(entrada, sizeof(entrada), stdin);
+        confirm=strtok(entrada, " \t\n");
+        if(confirm==NULL)
         {
-        max=lista[i];
+            continue;
         }
-    }
-    return max;
-}
-// Cálculo da temperatura minima
-float min(float lista[],int quant)
-{
-    float min=lista[0];
-    for(int i=0; i<quant; i++)
-    {
-        if (lista[i]<min)
+        if(strcmp(confirm,"FIM")==0)
         {
-        min=lista[i];
-        }
-    }
-    return min;
-}
-// Cálculo da Média
-float media(float lista[], int quant)
-{
-    float valor=0;
-    for (int i=0; i<quant; i++)
-    {
-        valor=valor+lista[i];
-    }
-    return valor/quant;
-}
-// Cálculo Apresentação de todos os valores e estatisticas
-void apresentar (float lista[],int quant, int quantin)
-{
-    printf("\n=== VALORES VÁLIDOS ===\n");
-            ler_valores(lista,quant);
-            printf("\n=== RESULTADOS ===\n");
-            printf("Número de valores válidos: %d\n",quant);
-            printf("Número de valores inválidos: %d\n",quantin);
-            printf("A média dos valores válidos é: %.2fºC\n",media(lista,quant));
-            printf("O valor mínimo é: %.2fºC\n",min(lista,quant));
-            printf("O valor máximo é: %.2fºC\n",max(lista,quant));
-            printf("O desvio padrão é: %.2fºC\n",desvio(lista,quant));
-}
-int main()
-{
-int x;
-int quant=0;
-int quantin=0;
-int inserir=0;
-float temp;
-    printf("\nSistema de Monitorização de Temperatura\n========================================\n");
-    while (inserir<=0)
-    {
-        printf("Digite o número de valores a inserir:");
-        if(scanf("%d", &inserir)!=1 || inserir<=0)
-        {
-            printf("Valor inválido!\nPor favor insira um número inteiro maior que 0.\n");
-            limpar_buffer();
-        }
-    }
-float lista[inserir];
-    while (quant<inserir)
-    {
-            printf("Digite o valor do sensor:");
-            if(scanf("%d",&x)==1)
+            if(strtok(NULL, " \t\n")==0)
             {
-                if(x!=-1)
-                {
-                    if (x < 0 || x > 1023)
-                        {
-                            printf("Valor inválido!\nO valor do sensor deve compreender-se entre 0 e 1023.\n");
-                            quantin=quantin+1;
-                            limpar_buffer();
-                            
-                        }
-                    else
-                        {
-                            temp= converter(x);
-                            {
-                                if (validar(temp))
-                                {
-                                    printf("Valor fora da gama\n");
-                                    quantin=quantin+1;
-                                }
-                                else
-                                {
-                                    printf("A temperatura é: %.2fºC\n", temp);
-                                    lista[quant]=temp;
-                                    quant=quant+1;
-                                }
-                            }
-                        }
-                }
-                else
-                {
-                   break;
-                }
+                return;
             }
             else
             {
-                printf("Valor inválido!\nO valor do sensor deve compreender-se entre 0 e 1023.\n");
-                quantin=quantin+1;
-                limpar_buffer();
+                printf("Linha inválida!\n");
+                continue;
             }
-        
-    }
-        if(quant>0)    
+        }
+        for(int i=0; i<NUM_SENSORES; i++)
         {
-            apresentar(lista,quant,quantin);
+            if(strcmp(confirm, sensor[i])==0)
+            {
+                confirm_id=i;
+                encontrado=1;
+                break;
+            }
+        }
+        if(encontrado==0)
+        {
+            printf("Sensor desconhecido!\n");
+            continue;
+        }
+        confirm=strtok(NULL, " \t\n");
+        if(confirm==NULL)
+        {
+            printf("Linha inválida!\n");
+            continue;
+        }
+        for(int i=0; confirm[i]!=0; i++)
+        {
+            if(confirm[i]<'0' || confirm[i]>'9')
+            {
+                validar=1;
+            }
+        }
+        if(validar==1)
+        {
+            printf("Instante inválido!\n");
+            continue;
         }
         else
         {
-            printf("Sem dados recolhidos!\n");
+            if(atoi(confirm)>0)
+            {
+                confirm_inst=atoi(confirm);
+            }
+            else
+            {
+                printf("Instante inválido!\n");
+                continue;
+            }
         }
+        validar=0;
+        confirm=strtok(NULL, " \t\n");
+        if(confirm==NULL)
+        {
+            printf("Linha inválida!\n");
+            continue;
+        }
+        for(int i=0; confirm[i]!=0; i++)
+        {
+            if(confirm[i]<'0' || confirm[i]>'9')
+            {
+                validar=1;
+            }
+        }
+        if(validar==1)
+        {
+            printf("Valor inválido\n");
+            continue;
+        }
+        else
+        {
+            if(atoi(confirm)>=0 && atoi(confirm)<=1023)
+            {
+                confirm_valor=atoi(confirm);
+            }
+            else
+            {
+                printf("Valor inválido!\n");
+                continue;
+            }
+        }
+        confirm=strtok(NULL, " \t\n");
+        if(confirm!=NULL)
+        {
+            printf("Linha inválida!\n");
+            continue;
+        }
+        for(int i=0; i<*quant; i++)
+        {
+            if(id[i]==confirm_id)
+            {
+                if(instante[i]==confirm_inst)
+                {
+                    printf("Leitura Duplicada!\n");
+                    duplicado=1;
+                    break;
+                }
+            }   
+        }
+        if(duplicado==0)
+        {
+            confirm_temp=(ganho[confirm_id])*(confirm_valor)/1023.0 + desvio[confirm_id];
+            if(confirm_temp>-10 && confirm_temp<190)
+            {
+                id[*quant]=confirm_id;
+                instante[*quant]=confirm_inst;
+                valor[*quant]=confirm_valor;
+                temp[*quant]=confirm_temp;                       
+                printf("%.2f\n",temp[*quant]);
+                (*quant)++;
+            }
+            else 
+            {
+                printf("Valor fora da Gama\n");
+            }   
+        }             
+    }
+}
+
+        
+//Leituras
+void leituras(int quant, int id[], int instante[], int valor[], float temp[])
+{
+    printf("\nLeituras registadas (sensor instante: valor -> temperatura):\n============================================================\n");
+    for(int i=0; i<quant; i++)
+    {
+        printf("TEMP%d %d: %d -> %.2fºC\n", id[i]+1, instante[i], valor[i], temp[i]);
+    }
+}
+//Cálculo e apresentação de estatisticas por sensor
+void estatisticas(int quant, int id[], float temp[], int instante[])
+{
+    if(quant>0)
+    {
+        for(int i=0; i<NUM_SENSORES; i++)
+        {
+            int quant_int=0;
+            float total=0;
+            float max=0;
+            float min=0;
+            int inst_max;
+            int inst_min;
+            float val_desv[quant];
+            for (int j=0; j<quant; j++)
+            {
+                if(id[j]==i)
+                {
+                    if(temp[j]<190 && temp[j]>-10)
+                    {
+                    if(quant_int==0)
+                    {
+                        max=temp[j];
+                        min=temp[j];
+                        inst_max=instante[j];
+                        inst_min=instante[j];
+                    }
+                        val_desv[quant_int]=temp[j];
+                        quant_int=quant_int+1;
+                        total=total+temp[j];
+                        if(temp[j]>max)
+                        {
+                            max=temp[j];
+                            inst_max=instante[j];
+                        }
+                        if(temp[j]<min)
+                        {
+                            min=temp[j];
+                            inst_min=instante[j];
+                        }
+                    }
+                }
+            }
+            printf("\n=== SENSOR TEMP%d ===\n", i+1);
+            if(quant_int!=0)
+            {
+                float media= total/quant_int;
+                float des= desvio(val_desv, quant_int);
+                printf("Número de valores válidos: %d\n",quant_int);
+                printf("A média dos valores válidos é: %.2fºC\n",media);
+                printf("O valor mínimo é: %.2fºC no instante %d\n",min, inst_min);
+                printf("O valor máximo é: %.2fºC\n no instante %d",max,inst_max);
+                printf("O desvio padrão é: %.2fºC\n",des);
+            }
+            else
+            {
+                printf("Não foram recolhidos registos válidos deste sensor\n"); 
+            }    
+        }  
+    }
 }
