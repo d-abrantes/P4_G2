@@ -26,16 +26,20 @@ float desvio(float lista[], int quant);
 void valores(int *quant, int inserir, struct sistema sensores[], struct esquema registos[]);
 void leituras(int quant, struct esquema registos[], struct sistema sensores[]);
 void estatisticas(int quant, struct esquema registos[]);
+int up_sensores(struct sistema sensores[]);
 
 int main()
 {
 int quant=0;
 int inserir=0;
+struct sistema sensores[NUM_SENSORES];
 
-struct sistema sensores[NUM_SENSORES]=
+if(up_sensores(sensores)==1)
 {
-    {"TEMP1", 260, -20, -10, 190},{"TEMP2", 250, -15, 0, 150},{"TEMP3", 240, -10, -10, 100}
-};
+    printf("Erro ao carregar os sensores! Impossivel prosseguir!");
+    return 0;
+}
+
 
     printf("\nSistema de Monitorização de Temperatura\n========================================\n");
     while (inserir<=0)
@@ -206,13 +210,13 @@ void valores(int *quant, int inserir, struct sistema sensores[], struct esquema 
         if(duplicado==0)
         {
             confirm_temp=(sensores[confirm_id].ganho)*(confirm_valor)/1023.0 + sensores[confirm_id].desvio;
-            if(confirm_temp>sensores[confirm_id].temp_min && sensores[confirm_id].temp_max<190)
+            if(confirm_temp>sensores[confirm_id].temp_min && confirm_temp<sensores[confirm_id].temp_max)
             {
                 registos[*quant].id=confirm_id;
                 registos[*quant].instante=confirm_inst;
                 registos[*quant].valor=confirm_valor;
                 registos[*quant].temp=confirm_temp;                       
-                printf("%.2f\n",registos[*quant].temp);
+                printf("TEMPERATURA: %.2fºC\n",registos[*quant].temp);
                 (*quant)++;
             }
             else 
@@ -293,4 +297,38 @@ void estatisticas(int quant, struct esquema registos[])
             }    
         }  
     }
+}
+
+//UP DA INFORMAÇÃO DOS SENSORES DE UM FICHEIRO
+int up_sensores(struct sistema sensores[])
+{
+    FILE *f;
+    char linha[100];
+    char *upgrade;
+    int quant=0;
+    f=fopen("sensores.csv", "r");
+    if(f==NULL)
+    {
+        return 1;
+    }
+    else
+    {
+        fgets(linha, sizeof(linha), f);
+        while(fgets(linha, sizeof(linha), f)!=NULL)
+        {
+            upgrade=strtok(linha, ",");
+            strcpy(sensores[quant].nome, upgrade);
+            upgrade=strtok(NULL, ",");
+            sensores[quant].ganho=atoi(upgrade);
+            upgrade=strtok(NULL, ",");
+            sensores[quant].desvio=atoi(upgrade);
+            upgrade=strtok(NULL, ",");
+            sensores[quant].temp_min=atoi(upgrade);
+            upgrade=strtok(NULL, ",");
+            sensores[quant].temp_max=atoi(upgrade);
+            quant++;
+        }
+    }
+    fclose(f);
+    return 0;
 }
