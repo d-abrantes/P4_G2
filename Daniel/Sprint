@@ -5,19 +5,37 @@
 
 #define NUM_SENSORES 3
 
+struct sistema
+{
+    char nome[10];
+    int ganho;
+    int desvio;
+    float temp_max;
+    float temp_min;
+};
+struct esquema
+{
+    int id;
+    int instante;
+    int valor;
+    float temp;
+};
+
 void limpar_buffer();
 float desvio(float lista[], int quant);
-void valores(int *quant, int inserir, char sensor[][10], int valor[], int instante[],int id[], float temp[], int ganho[], int desvio[]);
-void leituras(int quant, int id[], int instante[], int valor[], float temp[]);
-void estatisticas(int quant, int id[], float temp[], int instante[]);
+void valores(int *quant, int inserir, struct sistema sensores[], struct esquema registos[]);
+void leituras(int quant, struct esquema registos[], struct sistema sensores[]);
+void estatisticas(int quant, struct esquema registos[]);
 
 int main()
 {
 int quant=0;
 int inserir=0;
-char sensor[NUM_SENSORES][10]={"TEMP1","TEMP2","TEMP3"};
-int ganho[NUM_SENSORES]={260,250,240};
-int desvio[NUM_SENSORES]={-20,-15,-10};
+
+struct sistema sensores[NUM_SENSORES]=
+{
+    {"TEMP1", 260, -20, -10, 190},{"TEMP2", 250, -15, 0, 150},{"TEMP3", 240, -10, -10, 100}
+};
 
     printf("\nSistema de Monitorização de Temperatura\n========================================\n");
     while (inserir<=0)
@@ -33,13 +51,10 @@ int desvio[NUM_SENSORES]={-20,-15,-10};
             limpar_buffer();
         }
     }
-int id[inserir];
-int instante[inserir];
-int valor[inserir];
-float temp[inserir];
-    valores(&quant, inserir, sensor, valor, instante, id, temp, ganho, desvio);
-    leituras(quant, id, instante, valor, temp);
-    estatisticas(quant, id, temp, instante);
+struct esquema registos[inserir];
+    valores(&quant, inserir, sensores, registos);
+    leituras(quant, registos, sensores);
+    estatisticas(quant, registos);
 }
 
 //Limpa o Buffer
@@ -63,7 +78,7 @@ float desvio(float lista[], int quant)
             return sqrt(soma_quadrados/quant);
 }
 //Recolha de Valores
-void valores(int *quant, int inserir, char sensor[][10], int valor[], int instante[],int id[], float temp[], int ganho[], int desvio[])
+void valores(int *quant, int inserir, struct sistema sensores[], struct esquema registos[])
 {
         while(*quant<inserir)
     {
@@ -97,7 +112,7 @@ void valores(int *quant, int inserir, char sensor[][10], int valor[], int instan
         }
         for(int i=0; i<NUM_SENSORES; i++)
         {
-            if(strcmp(confirm, sensor[i])==0)
+            if(strcmp(confirm, sensores[i].nome)==0)
             {
                 confirm_id=i;
                 encontrado=1;
@@ -178,9 +193,9 @@ void valores(int *quant, int inserir, char sensor[][10], int valor[], int instan
         }
         for(int i=0; i<*quant; i++)
         {
-            if(id[i]==confirm_id)
+            if(registos[i].id==confirm_id)
             {
-                if(instante[i]==confirm_inst)
+                if(registos[i].instante==confirm_inst)
                 {
                     printf("Leitura Duplicada!\n");
                     duplicado=1;
@@ -190,14 +205,14 @@ void valores(int *quant, int inserir, char sensor[][10], int valor[], int instan
         }
         if(duplicado==0)
         {
-            confirm_temp=(ganho[confirm_id])*(confirm_valor)/1023.0 + desvio[confirm_id];
-            if(confirm_temp>-10 && confirm_temp<190)
+            confirm_temp=(sensores[confirm_id].ganho)*(confirm_valor)/1023.0 + sensores[confirm_id].desvio;
+            if(confirm_temp>sensores[confirm_id].temp_min && sensores[confirm_id].temp_max<190)
             {
-                id[*quant]=confirm_id;
-                instante[*quant]=confirm_inst;
-                valor[*quant]=confirm_valor;
-                temp[*quant]=confirm_temp;                       
-                printf("%.2f\n",temp[*quant]);
+                registos[*quant].id=confirm_id;
+                registos[*quant].instante=confirm_inst;
+                registos[*quant].valor=confirm_valor;
+                registos[*quant].temp=confirm_temp;                       
+                printf("%.2f\n",registos[*quant].temp);
                 (*quant)++;
             }
             else 
@@ -210,16 +225,16 @@ void valores(int *quant, int inserir, char sensor[][10], int valor[], int instan
 
         
 //Leituras
-void leituras(int quant, int id[], int instante[], int valor[], float temp[])
+void leituras(int quant, struct esquema registos[], struct sistema sensores[])
 {
     printf("\nLeituras registadas (sensor instante: valor -> temperatura):\n============================================================\n");
     for(int i=0; i<quant; i++)
     {
-        printf("TEMP%d %d: %d -> %.2fºC\n", id[i]+1, instante[i], valor[i], temp[i]);
+        printf("%s %d: %d -> %.2fºC\n", sensores[registos[i].id].nome, registos[i].instante, registos[i].valor, registos[i].temp);
     }
 }
 //Cálculo e apresentação de estatisticas por sensor
-void estatisticas(int quant, int id[], float temp[], int instante[])
+void estatisticas(int quant, struct esquema registos[])
 {
     if(quant>0)
     {
@@ -234,29 +249,29 @@ void estatisticas(int quant, int id[], float temp[], int instante[])
             float val_desv[quant];
             for (int j=0; j<quant; j++)
             {
-                if(id[j]==i)
+                if(registos[j].id==i)
                 {
-                    if(temp[j]<190 && temp[j]>-10)
+                    if(registos[j].temp<190 && registos[j].temp>-10)
                     {
                     if(quant_int==0)
                     {
-                        max=temp[j];
-                        min=temp[j];
-                        inst_max=instante[j];
-                        inst_min=instante[j];
+                        max=registos[j].temp;
+                        min=registos[j].temp;
+                        inst_max=registos[j].instante;
+                        inst_min=registos[j].instante;
                     }
-                        val_desv[quant_int]=temp[j];
+                        val_desv[quant_int]=registos[j].temp;
                         quant_int=quant_int+1;
-                        total=total+temp[j];
-                        if(temp[j]>max)
+                        total=total+registos[j].temp;
+                        if(registos[j].temp>max)
                         {
-                            max=temp[j];
-                            inst_max=instante[j];
+                            max=registos[j].temp;
+                            inst_max=registos[j].instante;
                         }
-                        if(temp[j]<min)
+                        if(registos[j].temp<min)
                         {
-                            min=temp[j];
-                            inst_min=instante[j];
+                            min=registos[j].temp;
+                            inst_min=registos[j].instante;
                         }
                     }
                 }
