@@ -23,42 +23,55 @@ struct esquema
 
 void limpar_buffer();
 float desvio(float lista[], int quant);
-void valores(int *quant, int inserir, struct sistema sensores[], struct esquema registos[]);
+int valores(int *quant, int inserir, struct sistema sensores[], struct esquema registos[], char ficheiro[]);
 void leituras(int quant, struct esquema registos[], struct sistema sensores[]);
-void estatisticas(int quant, struct esquema registos[]);
-int up_sensores(struct sistema sensores[]);
+void estatisticas(int quant, struct esquema registos[], struct sistema sensores[]);
+
 
 int main()
 {
-int quant=0;
-int inserir=0;
-struct sistema sensores[NUM_SENSORES];
+    int erro=0;
+    char ficheiro[100];
+    int quant=0;
+    int inserir=0;
+    struct sistema sensores[NUM_SENSORES];
 
-if(up_sensores(sensores)==1)
-{
-    printf("Erro ao carregar os sensores! Impossivel prosseguir!");
-    return 0;
-}
-
-
-    printf("\nSistema de Monitorização de Temperatura\n========================================\n");
-    while (inserir<=0)
+    if(up_sensores(sensores)==1)
     {
-        printf("Digite o número de valores a inserir: ");
-        if(scanf("%d", &inserir)!=1 || inserir<=0)
-        {
-            printf("Valor inválido!\nPor favor insira um número inteiro maior que 0.\n");
-            limpar_buffer();
-        }
-        else
-        {
-            limpar_buffer();
-        }
+        printf("Erro ao carregar os sensores! Impossivel prosseguir!\n");
+        return 0;
     }
-struct esquema registos[inserir];
-    valores(&quant, inserir, sensores, registos);
-    leituras(quant, registos, sensores);
-    estatisticas(quant, registos);
+    printf("\nSistema de Monitorização de Temperatura\n========================================\n");
+        while (inserir==0)
+        {
+            printf("Digite o número de valores a inserir: ");
+            if(scanf("%d", &inserir)!=1 || inserir<=0)
+            {
+                printf("Valor inválido!\nPor favor insira um número inteiro maior que 0.\n");
+                limpar_buffer();
+            }
+            else
+            {
+                limpar_buffer();
+            }
+        }
+            struct esquema registos[inserir];
+            while (erro==0)
+            {
+                printf("Digite o nome do ficheiro de dados: ");
+            scanf("%s", ficheiro);
+            if(valores(&quant, inserir, sensores, registos, ficheiro)==0)
+            {
+                printf("Erro ao carregar os dados! Por favor insira novamente!\n");
+            }
+            else
+            {
+                leituras(quant, registos, sensores);
+                estatisticas(quant, registos, sensores);
+                erro=1;
+            }
+        }
+            
 }
 
 //Limpa o Buffer
@@ -82,150 +95,164 @@ float desvio(float lista[], int quant)
             return sqrt(soma_quadrados/quant);
 }
 //Recolha de Valores
-void valores(int *quant, int inserir, struct sistema sensores[], struct esquema registos[])
+int valores(int *quant, int inserir, struct sistema sensores[], struct esquema registos[], char ficheiro[])
 {
-        while(*quant<inserir)
-    {
-        int validar=0;
-        int confirm_id;
-        int confirm_inst;
-        int confirm_valor;
-        int encontrado=0;
-        int duplicado=0;
+    
+        
         float confirm_temp;
         char entrada[100];
         char *confirm;
-        printf("Digite os valores da seguinte forma(tempx instante valor): ");
-        fgets(entrada, sizeof(entrada), stdin);
-        confirm=strtok(entrada, " \t\n");
-        if(confirm==NULL)
+        FILE *f;
+        char linha[100];
+        f=fopen(ficheiro, "r");
+        if(f==NULL)
         {
-            continue;
-        }
-        if(strcmp(confirm,"FIM")==0)
-        {
-            if(strtok(NULL, " \t\n")==0)
-            {
-                return;
-            }
-            else
-            {
-                printf("Linha inválida!\n");
-                continue;
-            }
-        }
-        for(int i=0; i<NUM_SENSORES; i++)
-        {
-            if(strcmp(confirm, sensores[i].nome)==0)
-            {
-                confirm_id=i;
-                encontrado=1;
-                break;
-            }
-        }
-        if(encontrado==0)
-        {
-            printf("Sensor desconhecido!\n");
-            continue;
-        }
-        confirm=strtok(NULL, " \t\n");
-        if(confirm==NULL)
-        {
-            printf("Linha inválida!\n");
-            continue;
-        }
-        for(int i=0; confirm[i]!=0; i++)
-        {
-            if(confirm[i]<'0' || confirm[i]>'9')
-            {
-                validar=1;
-            }
-        }
-        if(validar==1)
-        {
-            printf("Instante inválido!\n");
-            continue;
+            return 0;
         }
         else
         {
-            if(atoi(confirm)>0)
+            fgets(entrada, sizeof(entrada), f);
+            while( fgets(entrada, sizeof(entrada), f) !=NULL && (*quant)<inserir)
             {
-                confirm_inst=atoi(confirm);
-            }
-            else
-            {
-                printf("Instante inválido!\n");
-                continue;
-            }
-        }
-        validar=0;
-        confirm=strtok(NULL, " \t\n");
-        if(confirm==NULL)
-        {
-            printf("Linha inválida!\n");
-            continue;
-        }
-        for(int i=0; confirm[i]!=0; i++)
-        {
-            if(confirm[i]<'0' || confirm[i]>'9')
-            {
-                validar=1;
-            }
-        }
-        if(validar==1)
-        {
-            printf("Valor inválido\n");
-            continue;
-        }
-        else
-        {
-            if(atoi(confirm)>=0 && atoi(confirm)<=1023)
-            {
-                confirm_valor=atoi(confirm);
-            }
-            else
-            {
-                printf("Valor inválido!\n");
-                continue;
-            }
-        }
-        confirm=strtok(NULL, " \t\n");
-        if(confirm!=NULL)
-        {
-            printf("Linha inválida!\n");
-            continue;
-        }
-        for(int i=0; i<*quant; i++)
-        {
-            if(registos[i].id==confirm_id)
-            {
-                if(registos[i].instante==confirm_inst)
+                int validar=0;
+                int confirm_id;
+                int confirm_inst;
+                int confirm_valor;
+                int encontrado=0;
+                int duplicado=0;
+                confirm=strtok(entrada, " \t\n");
+                if(confirm==NULL)
                 {
-                    printf("Leitura Duplicada!\n");
-                    duplicado=1;
-                    break;
+                    continue;
                 }
-            }   
-        }
-        if(duplicado==0)
-        {
-            confirm_temp=(sensores[confirm_id].ganho)*(confirm_valor)/1023.0 + sensores[confirm_id].desvio;
-            if(confirm_temp>sensores[confirm_id].temp_min && confirm_temp<sensores[confirm_id].temp_max)
-            {
-                registos[*quant].id=confirm_id;
-                registos[*quant].instante=confirm_inst;
-                registos[*quant].valor=confirm_valor;
-                registos[*quant].temp=confirm_temp;                       
-                printf("TEMPERATURA: %.2fºC\n",registos[*quant].temp);
-                (*quant)++;
+                if(strcmp(confirm,"FIM")==0)
+                {
+                    if(strtok(NULL, " \t\n")==0)
+                    {
+                        break;
+                    }
+                    else
+                    {
+                        printf("Linha inválida!\n");
+                        continue;
+                    }
+                }
+                for(int i=0; i<NUM_SENSORES; i++)
+                {
+                    if(strcmp(confirm, sensores[i].nome)==0)
+                    {
+                        confirm_id=i;
+                        encontrado=1;
+                        break;
+                    }
+                }
+                if(encontrado==0)
+                {
+                    printf("Sensor desconhecido!\n");
+                    continue;
+                }
+                confirm=strtok(NULL, " \t\n");
+                if(confirm==NULL)
+                {
+                    printf("Linha inválida!\n");
+                    continue;
+                }
+                for(int i=0; confirm[i]!=0; i++)
+                {
+                    if(confirm[i]<'0' || confirm[i]>'9')
+                    {
+                        validar=1;
+                    }
+                }
+                if(validar==1)
+                {
+                    printf("Instante inválido!\n");
+                    continue;
+                }
+                else
+                {
+                    if(atoi(confirm)>0)
+                    {
+                        confirm_inst=atoi(confirm);
+                    }
+                    else
+                    {
+                        printf("Instante inválido!\n");
+                        continue;
+                    }
+                }
+                validar=0;
+                confirm=strtok(NULL, " \t\n");
+                if(confirm==NULL)
+                {
+                    printf("Linha inválida!\n");
+                    continue;
+                }
+                for(int i=0; confirm[i]!=0; i++)
+                {
+                    if(confirm[i]<'0' || confirm[i]>'9')
+                    {
+                        validar=1;
+                    }
+                }
+                if(validar==1)
+                {
+                    printf("Valor inválido\n");
+                    continue;
+                }
+                else
+                {
+                    if(atoi(confirm)>=0 && atoi(confirm)<=1023)
+                    {
+                        confirm_valor=atoi(confirm);
+                    }
+                    else
+                    {
+                        printf("Valor inválido!\n");
+                        continue;
+                    }
+                }
+                confirm=strtok(NULL, " \t\n");
+                if(confirm!=NULL)
+                {
+                    printf("Linha inválida!\n");
+                    continue;
+                }
+                for(int i=0; i<*quant; i++)
+                {
+                    if(registos[i].id==confirm_id)
+                    {
+                        if(registos[i].instante==confirm_inst)
+                        {
+                            printf("Leitura Duplicada!\n");
+                            duplicado=1;
+                            break;
+                        }
+                    }   
+                }
+                if(duplicado==0)
+                {
+                    confirm_temp=(sensores[confirm_id].ganho)*(confirm_valor)/1023.0 + sensores[confirm_id].desvio;
+                    if(confirm_temp>sensores[confirm_id].temp_min && confirm_temp<sensores[confirm_id].temp_max)
+                    {
+                        registos[*quant].id=confirm_id;
+                        registos[*quant].instante=confirm_inst;
+                        registos[*quant].valor=confirm_valor;
+                        registos[*quant].temp=confirm_temp;                       
+                        printf("TEMPERATURA: %.2fºC\n",registos[*quant].temp);
+                        (*quant)++;
+                    }
+                    else 
+                    {
+                        printf("Valor fora da Gama\n");
+                    } 
+                }
             }
-            else 
-            {
-                printf("Valor fora da Gama\n");
-            }   
+            fclose(f);
+            return 1;  
         }             
-    }
 }
+
 
         
 //Leituras
@@ -238,7 +265,7 @@ void leituras(int quant, struct esquema registos[], struct sistema sensores[])
     }
 }
 //Cálculo e apresentação de estatisticas por sensor
-void estatisticas(int quant, struct esquema registos[])
+void estatisticas(int quant, struct esquema registos[], struct sistema sensores[])
 {
     if(quant>0)
     {
@@ -255,7 +282,7 @@ void estatisticas(int quant, struct esquema registos[])
             {
                 if(registos[j].id==i)
                 {
-                    if(registos[j].temp<190 && registos[j].temp>-10)
+                    if(registos[j].temp<sensores[i].temp_max && registos[j].temp>sensores[i].temp_min)
                     {
                     if(quant_int==0)
                     {
@@ -323,9 +350,9 @@ int up_sensores(struct sistema sensores[])
             upgrade=strtok(NULL, ",");
             sensores[quant].desvio=atoi(upgrade);
             upgrade=strtok(NULL, ",");
-            sensores[quant].temp_min=atoi(upgrade);
+            sensores[quant].temp_min=atof(upgrade);
             upgrade=strtok(NULL, ",");
-            sensores[quant].temp_max=atoi(upgrade);
+            sensores[quant].temp_max=atof(upgrade);
             quant++;
         }
     }
