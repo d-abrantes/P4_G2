@@ -1,13 +1,56 @@
-
 #include <stdio.h>
 #include <math.h>
+#include <string.h>
+#include <stdlib.h>
+#include <limits.h>
 
-#define MAX 5
+#define MAX 20
+#define TAM_LINHA 200
+
+// Dados de calibração de cada sensor
+struct Sensor
+{
+    char id[20];
+    float ganho;
+    float desvio;
+};
+
+// Dados de cada leitura
+struct Leitura
+{
+    int sensor;
+    int instante;
+    int valor;
+    float temperatura;
+};
+
+const struct Sensor sensores[] =
+{
+    {"TEMP1", 260, -20},
+    {"TEMP2", 250, -15},
+    {"TEMP3", 240, -10}
+};
+
+#define NUM_SENSORES (sizeof(sensores) / sizeof(sensores[0]))
+
+// Procurar um sensor pelo identificador
+int procurar_sensor(char id[])
+{
+    for (size_t i = 0; i < NUM_SENSORES; i++)
+    {
+        if (strcmp(id, sensores[i].id) == 0)
+        {
+            return (int)i;
+        }
+    }
+
+    return -1;
+}
 
 // Converter um valor do sensor em temperatura
-float converter_temperatura(int sensor)
+float converter_temperatura(int valor, int sensor)
 {
-    return 260.0 * sensor / 1023 - 20;
+    return sensores[sensor].ganho * valor / 1023 + sensores[sensor].desvio;
 }
 
 // Verificar se uma temperatura é válida
@@ -16,49 +59,128 @@ int validar_temperatura(float temp)
     return temp >= -10 && temp <= 190;
 }
 
-// Ler a sequência de valores do sensor
-int ler_valores(int valores[])
+// Verificar se um campo contém um número inteiro
+int ler_inteiro(char texto[], int *valor)
 {
-    int x;
+    char *fim;
+    long numero = strtol(texto, &fim, 10);
+
+    if (fim == texto || *fim != '\0' ||
+        numero < INT_MIN || numero > INT_MAX)
+    {
+        return 0;
+    }
+
+    *valor = (int)numero;
+    return 1;
+}
+
+// Verificar se já existe uma leitura com o mesmo sensor e instante
+int verificar_duplicado(struct Leitura valores[], int contador,
+                        int sensor, int instante)
+{
+    for (int i = 0; i < contador; i++)
+    {
+        if (valores[i].sensor == sensor &&
+            valores[i].instante == instante)
+        {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+// Ler a sequência de valores dos sensores
+int ler_valores(struct Leitura valores[])
+{
+    char linha[TAM_LINHA];
+    char id[TAM_LINHA];
+    char instante_texto[TAM_LINHA];
+    char valor_texto[TAM_LINHA];
+    char extra;
     int contador = 0;
 
-    while (contador < MAX)
+    while (contador < MAX &&
+           fgets(linha, sizeof(linha), stdin) != NULL)
     {
-        printf("Qual é o valor? ");
-
-        if (scanf("%d", &x) != 1)
+        // Rejeitar uma linha demasiado longa
+        if (strlen(linha) == TAM_LINHA - 1 &&
+            linha[TAM_LINHA - 2] != '\n')
         {
-            printf("\nIntroduza um numero inteiro!\n\n\n");
-
             int c;
+
             while ((c = getchar()) != '\n' && c != EOF);
 
-            if (c == EOF)
-            {
-                break;
-            }
-
+            printf("Linha inválida\n");
             continue;
         }
 
-        if (x == -1)
+        int campos = sscanf(linha, "%199s %199s %199s %c",
+                           id, instante_texto, valor_texto, &extra);
+
+        if (campos <= 0)
+        {
+            continue;
+        }
+
+        if (campos == 1 && strcmp(id, "FIM") == 0)
         {
             break;
         }
 
-        if (0 <= x && x <= 1023 && validar_temperatura(converter_temperatura(x)))
+        if (strcmp(id, "FIM") == 0)
         {
-            float temp = converter_temperatura(x);
-
-            printf("\nValor válido: %.2fºC\n\n\n", temp);
+            printf("Linha inválida\n");
+            continue;
         }
 
+        int sensor = procurar_sensor(id);
+
+        if (sensor == -1)
+        {
+            printf("Sensor desconhecido\n");
+            continue;
+        }
+
+        int instante, x;
+
+        if (campos != 3 ||
+            !ler_inteiro(instante_texto, &instante) ||
+            !ler_inteiro(valor_texto, &x))
+        {
+            printf("Linha inválida\n");
+            continue;
+        }
+
+        if (verificar_duplicado(valores, contador, sensor, instante))
+        {
+            printf("Leitura duplicada\n");
+            continue;
+        }
+
+        if (x < 0 || x > 1023)
+        {
+            printf("Valor fora da gama\n");
+            continue;
+        }
+
+        float temp = converter_temperatura(x, sensor);
+
+        if (validar_temperatura(temp))
+        {
+            printf("%.2f\n", temp);
+        }
         else
         {
-            printf("\nValor fora da gama\n\n\n");
+            printf("Valor fora da gama\n");
         }
 
-        valores[contador] = x;
+        valores[contador].sensor = sensor;
+        valores[contador].instante = instante;
+        valores[contador].valor = x;
+        valores[contador].temperatura = temp;
+
         contador++;
     }
 
@@ -66,17 +188,15 @@ int ler_valores(int valores[])
 }
 
 // Calcular a temperatura máxima
-float calcular_maximo(int valores[], int contador)
+float calcular_maximo(float valores[], int contador)
 {
-    float max = converter_temperatura(valores[0]);
+    float max = valores[0];
 
     for (int i = 0; i < contador; i++)
     {
-        float temp = converter_temperatura(valores[i]);
-
-        if (temp > max)
+        if (valores[i] > max)
         {
-            max = temp;
+            max = valores[i];
         }
     }
 
@@ -84,17 +204,15 @@ float calcular_maximo(int valores[], int contador)
 }
 
 // Calcular a temperatura mínima
-float calcular_minimo(int valores[], int contador)
+float calcular_minimo(float valores[], int contador)
 {
-    float min = converter_temperatura(valores[0]);
+    float min = valores[0];
 
     for (int i = 0; i < contador; i++)
     {
-        float temp = converter_temperatura(valores[i]);
-
-        if (temp < min)
+        if (valores[i] < min)
         {
-            min = temp;
+            min = valores[i];
         }
     }
 
@@ -102,16 +220,14 @@ float calcular_minimo(int valores[], int contador)
 }
 
 // Calcular a temperatura média
-float calcular_media(int valores[], int contador)
+float calcular_media(float valores[], int contador)
 {
     float soma = 0;
     float media = 0;
 
     for (int i = 0; i < contador; i++)
     {
-        float temp = converter_temperatura(valores[i]);
-
-        soma = soma + temp;
+        soma = soma + valores[i];
     }
 
     if (contador > 0)
@@ -123,7 +239,7 @@ float calcular_media(int valores[], int contador)
 }
 
 // Calcular o desvio-padrão
-float calcular_desvio(int valores[], int contador)
+float calcular_desvio(float valores[], int contador)
 {
     float media = calcular_media(valores, contador);
     float desvio = 0;
@@ -131,9 +247,10 @@ float calcular_desvio(int valores[], int contador)
 
     for (int i = 0; i < contador; i++)
     {
-        float temp = converter_temperatura(valores[i]);
+        float temp = valores[i];
 
-        soma_quadrados = soma_quadrados + (temp - media) * (temp - media);
+        soma_quadrados = soma_quadrados +
+                         (temp - media) * (temp - media);
     }
 
     if (contador > 0)
@@ -144,42 +261,83 @@ float calcular_desvio(int valores[], int contador)
     return desvio;
 }
 
-// Apresentar a lista de valores lidos
-void apresentar_valores(int valores[], int contador)
+// Encontrar o instante de uma determinada temperatura
+int procurar_instante(float temperaturas[], int instantes[],
+                      int contador, float temp)
 {
-    printf("\nValores lidos (sensor -> temperatura):\n\n");
+    for (int i = 0; i < contador; i++)
+    {
+        if (temperaturas[i] == temp)
+        {
+            return instantes[i];
+        }
+    }
+
+    return -1;
+}
+
+// Apresentar a lista de valores lidos
+void apresentar_valores(struct Leitura valores[], int contador)
+{
+    printf("\nLeituras registadas (sensor instante: valor -> temperatura):\n");
 
     for (int i = 0; i < contador; i++)
     {
-        float temp = converter_temperatura(valores[i]);
-
-        printf("%d -> %.2f\n", valores[i], temp);
+        printf("%s %d: %3d -> %6.2f\n",
+               sensores[valores[i].sensor].id,
+               valores[i].instante,
+               valores[i].valor,
+               valores[i].temperatura);
     }
 }
 
-// Apresentar as estatísticas
-void apresentar_estatisticas(int valores[], int contador)
+// Apresentar as estatísticas de cada sensor
+void apresentar_estatisticas(struct Leitura valores[], int contador)
 {
-    printf("\nNúmero de valores lidos: %d\n", contador);
-
-    if (contador > 0)
+    for (size_t s = 0; s < NUM_SENSORES; s++)
     {
-        float min = calcular_minimo(valores, contador);
-        float max = calcular_maximo(valores, contador);
-        float media = calcular_media(valores, contador);
-        float desvio = calcular_desvio(valores, contador);
+        float temperaturas[MAX];
+        int instantes[MAX];
+        int n = 0;
 
-        printf("Temperatura mínima: %.2fºC\n", min);
-        printf("Temperatura máxima: %.2fºC\n", max);
-        printf("Temperatura média: %.2fºC\n", media);
-        printf("Desvio-padrão: %.2f\n", desvio);
+        for (int i = 0; i < contador; i++)
+        {
+            if (valores[i].sensor == (int)s)
+            {
+                temperaturas[n] = valores[i].temperatura;
+                instantes[n] = valores[i].instante;
+
+                n++;
+            }
+        }
+
+        if (n > 0)
+        {
+            float min = calcular_minimo(temperaturas, n);
+            float max = calcular_maximo(temperaturas, n);
+            float media = calcular_media(temperaturas, n);
+            float desvio = calcular_desvio(temperaturas, n);
+
+            printf("\nSensor %s\n", sensores[s].id);
+            printf("Número de valores lidos: %d\n", n);
+            printf("Temperatura mínima: %9.2f\n", min);
+            printf("Temperatura máxima: %9.2f\n", max);
+            printf("Temperatura média: %10.2f\n", media);
+            printf("Desvio-padrão: %14.2f\n", desvio);
+
+            printf("Instante da temperatura mínima: %d\n",
+                   procurar_instante(temperaturas, instantes, n, min));
+
+            printf("Instante da temperatura máxima: %d\n",
+                   procurar_instante(temperaturas, instantes, n, max));
+        }
     }
 }
 
 // Programa principal
 int main(void)
 {
-    int valores[MAX];
+    struct Leitura valores[MAX];
     int contador = 0;
 
     contador = ler_valores(valores);
