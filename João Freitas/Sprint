@@ -7,12 +7,14 @@
 #define MAX 20
 #define TAM_LINHA 200
 
-// Dados de calibração de cada sensor
+// Dados de calibração e funcionamento de cada sensor
 struct Sensor
 {
     char id[20];
     float ganho;
     float desvio;
+    float temp_min;
+    float temp_max;
 };
 
 // Dados de cada leitura
@@ -26,9 +28,9 @@ struct Leitura
 
 const struct Sensor sensores[] =
 {
-    {"TEMP1", 260, -20},
-    {"TEMP2", 250, -15},
-    {"TEMP3", 240, -10}
+    {"TEMP1", 260, -20, -10, 190},
+    {"TEMP2", 250, -15, 0, 150},
+    {"TEMP3", 240, -10, -10, 100}
 };
 
 #define NUM_SENSORES (sizeof(sensores) / sizeof(sensores[0]))
@@ -48,15 +50,15 @@ int procurar_sensor(char id[])
 }
 
 // Converter um valor do sensor em temperatura
-float converter_temperatura(int valor, int sensor)
+float converter_temperatura(int valor, struct Sensor sensor)
 {
-    return sensores[sensor].ganho * valor / 1023 + sensores[sensor].desvio;
+    return sensor.ganho * valor / 1023 + sensor.desvio;
 }
 
-// Verificar se uma temperatura é válida
-int validar_temperatura(float temp)
+// Verificar se uma temperatura é válida para o sensor
+int validar_temperatura(float temp, struct Sensor sensor)
 {
-    return temp >= -10 && temp <= 190;
+    return temp >= sensor.temp_min && temp <= sensor.temp_max;
 }
 
 // Verificar se um campo contém um número inteiro
@@ -165,15 +167,16 @@ int ler_valores(struct Leitura valores[])
             continue;
         }
 
-        float temp = converter_temperatura(x, sensor);
+        float temp = converter_temperatura(x, sensores[sensor]);
 
-        if (validar_temperatura(temp))
+        if (validar_temperatura(temp, sensores[sensor]))
         {
             printf("%.2f\n", temp);
         }
         else
         {
             printf("Valor fora da gama\n");
+            continue;
         }
 
         valores[contador].sensor = sensor;
