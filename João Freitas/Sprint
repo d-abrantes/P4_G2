@@ -5,9 +5,10 @@
 #include <limits.h>
 
 #define MAX 20
+#define MAX_SENSORES 10
 #define TAM_LINHA 200
 
-// Dados de calibração e funcionamento de cada sensor
+// Dados de calibração de cada sensor
 struct Sensor
 {
     char id[20];
@@ -26,23 +27,150 @@ struct Leitura
     float temperatura;
 };
 
-const struct Sensor sensores[] =
+// Ler uma linha e retirar a mudança de linha
+int ler_linha(FILE *ficheiro, char linha[])
 {
-    {"TEMP1", 260, -20, -10, 190},
-    {"TEMP2", 250, -15, 0, 150},
-    {"TEMP3", 240, -10, -10, 100}
-};
+    if (fgets(linha, TAM_LINHA, ficheiro) == NULL)
+    {
+        return 0;
+    }
 
-#define NUM_SENSORES (sizeof(sensores) / sizeof(sensores[0]))
+    int n = strlen(linha);
+
+    if (n == TAM_LINHA - 1 && linha[n - 1] != '\n')
+    {
+        int c = fgetc(ficheiro);
+
+        if (c != '\n' && c != EOF)
+        {
+            while ((c = fgetc(ficheiro)) != '\n' && c != EOF);
+
+            return -1;
+        }
+    }
+
+    while (n > 0 && (linha[n - 1] == '\n' || linha[n - 1] == '\r'))
+    {
+        linha[n - 1] = '\0';
+        n--;
+    }
+
+    return 1;
+}
+
+// Separar os campos de uma linha CSV
+int separar_csv(char linha[], char campos[][TAM_LINHA], int max_campos)
+{
+    int campo = 0;
+    int j = 0;
+
+    for (int i = 0; linha[i] != '\0'; i++)
+    {
+        if (linha[i] == ',')
+        {
+            campos[campo][j] = '\0';
+            campo++;
+            j = 0;
+
+            if (campo == max_campos)
+            {
+                return max_campos + 1;
+            }
+        }
+        else
+        {
+            campos[campo][j] = linha[i];
+            j++;
+        }
+    }
+
+    campos[campo][j] = '\0';
+
+    return campo + 1;
+}
+
+// Ler um número decimal de um campo CSV
+int ler_decimal(char texto[], float *valor)
+{
+    char extra;
+
+    return sscanf(texto, "%f %c", valor, &extra) == 1 &&
+           isfinite(*valor);
+}
+
+// Ler a configuração dos sensores
+int ler_sensores(struct Sensor sensores[])
+{
+    FILE *ficheiro = fopen("sensores.csv", "r");
+    char linha[TAM_LINHA];
+    char campos[5][TAM_LINHA];
+    int contador = 0;
+    int estado;
+
+    if (ficheiro == NULL)
+    {
+        fprintf(stderr, "Aviso: ficheiro sensores.csv não encontrado\n");
+        return 0;
+    }
+
+    estado = ler_linha(ficheiro, linha);
+
+    if (estado == 0)
+    {
+        fprintf(stderr, "Aviso: ficheiro sensores.csv sem dados\n");
+        fclose(ficheiro);
+        return 0;
+    }
+
+    if (estado != 1 || strcmp(linha, "Nome,ganho,desvio,tMin,tMax") != 0)
+    {
+        fprintf(stderr, "Erro: cabeçalho inválido em sensores.csv\n");
+        fclose(ficheiro);
+        return 0;
+    }
+
+    while (contador < MAX_SENSORES &&
+           (estado = ler_linha(ficheiro, linha)) != 0)
+    {
+        struct Sensor sensor;
+        char nome[20], extra;
+
+        if (estado != 1 || separar_csv(linha, campos, 5) != 5 ||
+            sscanf(campos[0], "%19s %c", nome, &extra) != 1 ||
+            strcmp(campos[0], nome) != 0 ||
+            !ler_decimal(campos[1], &sensor.ganho) ||
+            !ler_decimal(campos[2], &sensor.desvio) ||
+            !ler_decimal(campos[3], &sensor.temp_min) ||
+            !ler_decimal(campos[4], &sensor.temp_max) ||
+            sensor.temp_min > sensor.temp_max)
+        {
+            fprintf(stderr, "Aviso: linha inválida em sensores.csv\n");
+            continue;
+        }
+
+        strcpy(sensor.id, nome);
+        sensores[contador] = sensor;
+        contador++;
+    }
+
+    fclose(ficheiro);
+
+    if (contador == 0)
+    {
+        fprintf(stderr, "Aviso: ficheiro sensores.csv sem dados válidos\n");
+    }
+
+    return contador;
+}
 
 // Procurar um sensor pelo identificador
-int procurar_sensor(char id[])
+int procurar_sensor(char id[], struct Sensor sensores[], int num_sensores)
 {
-    for (size_t i = 0; i < NUM_SENSORES; i++)
+    for (int i = 0; i < num_sensores; i++)
     {
         if (strcmp(id, sensores[i].id) == 0)
         {
-            return (int)i;
+            return i;
         }
     }
 
@@ -55,7 +183,7 @@ float converter_temperatura(int valor, struct Sensor sensor)
     return sensor.ganho * valor / 1023 + sensor.desvio;
 }
 
-// Verificar se uma temperatura é válida para o sensor
+// Verificar se uma temperatura é válida
 int validar_temperatura(float temp, struct Sensor sensor)
 {
     return temp >= sensor.temp_min && temp <= sensor.temp_max;
@@ -93,51 +221,86 @@ int verificar_duplicado(struct Leitura valores[], int contador,
     return 0;
 }
 
+// Pedir o nome do ficheiro de dados e abrir o ficheiro
+FILE *abrir_dados(void)
+{
+    char nome[TAM_LINHA];
+    FILE *ficheiro;
+
+    while (1)
+    {
+        printf("Nome do ficheiro de dados: ");
+
+        int estado = ler_linha(stdin, nome);
+
+        if (estado == 0)
+        {
+            return NULL;
+        }
+
+        if (estado == -1)
+        {
+            printf("Ficheiro não encontrado\n");
+            continue;
+        }
+
+        ficheiro = fopen(nome, "r");
+
+        if (ficheiro != NULL)
+        {
+            return ficheiro;
+        }
+
+        printf("Ficheiro não encontrado\n");
+    }
+}
+
 // Ler a sequência de valores dos sensores
-int ler_valores(struct Leitura valores[])
+int ler_valores(FILE *ficheiro, struct Leitura valores[],
+                struct Sensor sensores[], int num_sensores)
 {
     char linha[TAM_LINHA];
+    char campos[3][TAM_LINHA];
     char id[TAM_LINHA];
-    char instante_texto[TAM_LINHA];
-    char valor_texto[TAM_LINHA];
-    char extra;
     int contador = 0;
+    int total = 0;
+    int estado;
 
-    while (contador < MAX &&
-           fgets(linha, sizeof(linha), stdin) != NULL)
+    estado = ler_linha(ficheiro, linha);
+
+    if (estado != 1 || strcmp(linha, "sensor,instante,valor") != 0)
     {
-        // Rejeitar uma linha demasiado longa
-        if (strlen(linha) == TAM_LINHA - 1 &&
-            linha[TAM_LINHA - 2] != '\n')
+        fprintf(stderr, "Erro: cabeçalho inválido no ficheiro de dados\n");
+        return -1;
+    }
+
+    while (total < MAX && (estado = ler_linha(ficheiro, linha)) != 0)
+    {
+        if (estado == -1)
         {
-            int c;
-
-            while ((c = getchar()) != '\n' && c != EOF);
-
             printf("Linha inválida\n");
             continue;
         }
 
-        int campos = sscanf(linha, "%199s %199s %199s %c",
-                           id, instante_texto, valor_texto, &extra);
-
-        if (campos <= 0)
+        if (sscanf(linha, "%199s", id) != 1)
         {
             continue;
         }
 
-        if (campos == 1 && strcmp(id, "FIM") == 0)
+        int n = separar_csv(linha, campos, 3);
+
+        if (n == 1 && strcmp(campos[0], "FIM") == 0)
         {
             break;
         }
 
-        if (strcmp(id, "FIM") == 0)
+        if (campos[0][0] == '\0' || strcmp(campos[0], "FIM") == 0)
         {
             printf("Linha inválida\n");
             continue;
         }
 
-        int sensor = procurar_sensor(id);
+        int sensor = procurar_sensor(campos[0], sensores, num_sensores);
 
         if (sensor == -1)
         {
@@ -147,9 +310,9 @@ int ler_valores(struct Leitura valores[])
 
         int instante, x;
 
-        if (campos != 3 ||
-            !ler_inteiro(instante_texto, &instante) ||
-            !ler_inteiro(valor_texto, &x))
+        if (n != 3 ||
+            !ler_inteiro(campos[1], &instante) ||
+            !ler_inteiro(campos[2], &x))
         {
             printf("Linha inválida\n");
             continue;
@@ -161,6 +324,8 @@ int ler_valores(struct Leitura valores[])
             continue;
         }
 
+        total++;
+
         if (x < 0 || x > 1023)
         {
             printf("Valor fora da gama\n");
@@ -171,7 +336,7 @@ int ler_valores(struct Leitura valores[])
 
         if (validar_temperatura(temp, sensores[sensor]))
         {
-            printf("%.2f\n", temp);
+            printf("[%s]: %.2f (t=%d)\n", sensores[sensor].id, temp, instante);
         }
         else
         {
@@ -280,7 +445,8 @@ int procurar_instante(float temperaturas[], int instantes[],
 }
 
 // Apresentar a lista de valores lidos
-void apresentar_valores(struct Leitura valores[], int contador)
+void apresentar_valores(struct Leitura valores[], int contador,
+                        struct Sensor sensores[])
 {
     printf("\nLeituras registadas (sensor instante: valor -> temperatura):\n");
 
@@ -295,9 +461,10 @@ void apresentar_valores(struct Leitura valores[], int contador)
 }
 
 // Apresentar as estatísticas de cada sensor
-void apresentar_estatisticas(struct Leitura valores[], int contador)
+void apresentar_estatisticas(struct Leitura valores[], int contador,
+                             struct Sensor sensores[], int num_sensores)
 {
-    for (size_t s = 0; s < NUM_SENSORES; s++)
+    for (int s = 0; s < num_sensores; s++)
     {
         float temperaturas[MAX];
         int instantes[MAX];
@@ -305,7 +472,7 @@ void apresentar_estatisticas(struct Leitura valores[], int contador)
 
         for (int i = 0; i < contador; i++)
         {
-            if (valores[i].sensor == (int)s)
+            if (valores[i].sensor == s)
             {
                 temperaturas[n] = valores[i].temperatura;
                 instantes[n] = valores[i].instante;
@@ -338,16 +505,53 @@ void apresentar_estatisticas(struct Leitura valores[], int contador)
 }
 
 // Programa principal
-int main(void)
+int main(int argc, char *argv[])
 {
+    struct Sensor sensores[MAX_SENSORES];
     struct Leitura valores[MAX];
     int contador = 0;
 
-    contador = ler_valores(valores);
+    int num_sensores = ler_sensores(sensores);
 
-    apresentar_valores(valores, contador);
+    if (num_sensores == 0)
+    {
+        return 1;
+    }
 
-    apresentar_estatisticas(valores, contador);
+    FILE *ficheiro = NULL;
+
+    if (argc > 1)
+    {
+        ficheiro = fopen(argv[1], "r");
+
+        if (ficheiro == NULL)
+        {
+            printf("Ficheiro não encontrado\n");
+        }
+    }
+
+    if (ficheiro == NULL)
+    {
+        ficheiro = abrir_dados();
+    }
+
+    if (ficheiro == NULL)
+    {
+        return 1;
+    }
+
+    contador = ler_valores(ficheiro, valores, sensores, num_sensores);
+
+    fclose(ficheiro);
+
+    if (contador == -1)
+    {
+        return 1;
+    }
+
+    apresentar_valores(valores, contador, sensores);
+
+    apresentar_estatisticas(valores, contador, sensores, num_sensores);
 
     return 0;
 }
