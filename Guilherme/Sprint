@@ -1,177 +1,86 @@
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <math.h>
+#include <ctype.h>
 
+#define MAX_SENSORES 10
 #define MAX_LEITURAS 20
-#define TEMP_MINIMA -10.0
-#define TEMP_MAXIMA 190.0
+#define MAX_LINHA 256
+#define MAX_NOME 64
 
-/* Converte um valor do sensor numa temperatura. */
-float converterTemperatura(int valorSensor) {
-    return 260.0 * valorSensor / 1023 - 20;
+typedef struct {
+    char nome[MAX_NOME];
+    double ganho;
+    double desvio;
+    double tMin;
+    double tMax;
+} Sensor;
+
+typedef struct {
+    char sensor[MAX_NOME];
+    int instante;
+    int valor;
+    double temperatura;
+} Leitura;
+
+void remover_quebra_linha(char *str) {
+    size_t len = strlen(str);
+    while (len > 0 && (str[len - 1] == '\n' || str[len - 1] == '\r')) {
+        str[--len] = '\0';
+    }
 }
 
-/* Verifica se a temperatura está dentro da gama permitida. */
-int temperaturaValida(float temperatura) {
-    return temperatura >= TEMP_MINIMA &&
-           temperatura <= TEMP_MAXIMA;
-}
+int carregar_sensores(const char *ficheiro, Sensor sensores[], int *num_sensores) {
+    FILE *fp = fopen(ficheiro, "r");
+    if (!fp) {
+        fprintf(stderr, "Erro: não foi possível abrir o ficheiro %s.\n", ficheiro);
+        return 0;
+    }
 
-/* Lê a sequência de valores e guarda as leituras e temperaturas válidas.
-   Devolve o número de leituras e atualiza a quantidade de temperaturas válidas. */
-int lerValores(int valoresSensor[],
-               float temperaturas[],
-               int *quantidadeValidas) {
+    char linha[MAX_LINHA];
+    if (!fgets(linha, sizeof(linha), fp)) {
+        fprintf(stderr, "Erro: ficheiro %s vazio.\n", ficheiro);
+        fclose(fp);
+        return 0;
+    }
+    remover_quebra_linha(linha);
 
-    int valorSensor;
-    int quantidadeLeituras = 0;
-    char linha[100];
-    char extra;
+    if (strcmp(linha, "Nome,ganho,desvio,tMin,tMax") != 0) {
+        fprintf(stderr, "Erro: cabeçalho inválido em %s.\n", ficheiro);
+        fclose(fp);
+        return 0;
+    }
 
-    *quantidadeValidas = 0;
-
-    while (quantidadeLeituras < MAX_LEITURAS) {
-
-        printf("Introduza um valor (-1 para terminar): ");
-
-        /* Repete a leitura até receber um inteiro. */
-        while (1) {
-            if (fgets(linha, sizeof(linha), stdin) == NULL) {
-                return quantidadeLeituras;
-            }
-
-            if (sscanf(linha, " %d %c",
-                       &valorSensor, &extra) == 1) {
-                break;
-            }
-
-            printf("Valor incorreto. Introduza um inteiro: ");
+    *num_sensores = 0;
+    while (fgets(linha, sizeof(linha), fp)) {
+        remover_quebra_linha(linha);
+        if (linha[0] == '\0') {
+            fprintf(stderr, "Aviso: linha vazia descartada em %s.\n", ficheiro);
+            continue;
         }
 
-        if (valorSensor == -1) {
-            break;
+        if (*num_sensores >= MAX_SENSORES) {
+            break; // Ignora dados para além do 10.º sensor
         }
 
-        valoresSensor[quantidadeLeituras] = valorSensor;
-        quantidadeLeituras++;
+        char nome[MAX_NOME];
+        double ganho, desvio, tMin, tMax;
+        char extra;
 
-        float temperatura = converterTemperatura(valorSensor);
-
-        if (temperaturaValida(temperatura)) {
-            printf("Temperatura: %.2f\n", temperatura);
-
-            temperaturas[*quantidadeValidas] = temperatura;
-            (*quantidadeValidas)++;
-        } else {
-            printf("Valor fora da gama\n");
+        // Verifica exatamente 5 campos separados por vírgula e sem espaços/lixo extra
+        if (strchr(linha, ' ') != NULL ||
+            sscanf(linha, "%63[^,],%lf,%lf,%lf,%lf%c", nome, &ganho, &desvio, &tMin, &tMax, &extra) != 5 ||
+            strlen(nome) == 0) {
+            fprintf(stderr, "Aviso: linha mal formatada descartada em %s.\n", ficheiro);
+            continue;
         }
+
+        strcpy(sensores[*num_sensores].nome, nome);
+        sensores[*num_sensores].ganho = ganho;
+        sensores[*num_sensores].desvio = desvio;
+        sensores[*num_sensores].tMin = tMin;
+        sensores[*num_sensores].tMax = tMax;
+        (*num_sensores)++;
     }
 
-    return quantidadeLeituras;
-}
-
-/* Calcula a temperatura mínima de um conjunto. */
-float calcularMinimo(const float temperaturas[], int quantidade) {
-    float minimo = temperaturas[0];
-
-    for (int i = 1; i < quantidade; i++) {
-        if (temperaturas[i] < minimo) {
-            minimo = temperaturas[i];
-        }
-    }
-
-    return minimo;
-}
-
-/* Calcula a temperatura máxima de um conjunto. */
-float calcularMaximo(const float temperaturas[], int quantidade) {
-    float maximo = temperaturas[0];
-
-    for (int i = 1; i < quantidade; i++) {
-        if (temperaturas[i] > maximo) {
-            maximo = temperaturas[i];
-        }
-    }
-
-    return maximo;
-}
-
-/* Calcula a média das temperaturas. */
-float calcularMedia(const float temperaturas[], int quantidade) {
-    float soma = 0;
-
-    for (int i = 0; i < quantidade; i++) {
-        soma += temperaturas[i];
-    }
-
-    return soma / quantidade;
-}
-
-/* Calcula o desvio-padrão populacional das temperaturas. */
-float calcularDesvioPadrao(const float temperaturas[], int quantidade) {
-    float media = calcularMedia(temperaturas, quantidade);
-    float soma = 0;
-
-    for (int i = 0; i < quantidade; i++) {
-        soma += (temperaturas[i] - media) *
-                (temperaturas[i] - media);
-    }
-
-    return sqrt(soma / quantidade);
-}
-
-/* Apresenta as leituras e as estatísticas calculadas. */
-void apresentarResultados(const int valoresSensor[],
-                          int quantidadeLeituras,
-                          int quantidadeValidas,
-                          const float temperaturas[]) {
-
-    printf("\n--- LEITURAS REGISTADAS ---\n");
-
-    for (int i = 0; i < quantidadeLeituras; i++) {
-        printf("%d\n", valoresSensor[i]);
-    }
-
-    printf("Numero de valores lidos: %d\n", quantidadeLeituras);
-    printf("Numero de temperaturas validas: %d\n", quantidadeValidas);
-
-    if (quantidadeValidas > 0) {
-        printf("Temperatura maxima: %.2f\n",
-               calcularMaximo(temperaturas, quantidadeValidas));
-
-        printf("Temperatura minima: %.2f\n",
-               calcularMinimo(temperaturas, quantidadeValidas));
-
-        printf("Media: %.2f\n",
-               calcularMedia(temperaturas, quantidadeValidas));
-
-        printf("Desvio-padrao: %.2f\n",
-               calcularDesvioPadrao(temperaturas, quantidadeValidas));
-    } else {
-        printf("Nao existem temperaturas validas para calcular estatisticas.\n");
-    }
-}
-
-/* Programa principal: coordena a leitura e a apresentação dos resultados. */
-int main() {
-
-    int valoresSensor[MAX_LEITURAS];
-    float temperaturas[MAX_LEITURAS];
-
-    int quantidadeValidas;
-    int quantidadeLeituras;
-
-    quantidadeLeituras = lerValores(
-        valoresSensor,
-        temperaturas,
-        &quantidadeValidas
-    );
-
-    apresentarResultados(
-        valoresSensor,
-        quantidadeLeituras,
-        quantidadeValidas,
-        temperaturas
-    );
-
-    return 0;
-}
