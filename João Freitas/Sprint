@@ -3,9 +3,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include <limits.h>
+#include <stdint.h>
 
-#define MAX 20
-#define MAX_SENSORES 10
 #define TAM_LINHA 200
 
 // Dados de calibração de cada sensor
@@ -98,13 +97,48 @@ int ler_decimal(char texto[], float *valor)
            isfinite(*valor);
 }
 
+// Aumentar a memória de um array quando necessário
+void *aumentar_memoria(void *dados, size_t *capacidade, size_t tamanho)
+{
+    size_t nova;
+
+    if (*capacidade == 0)
+    {
+        nova = 4;
+    }
+    else
+    {
+        if (*capacidade > SIZE_MAX / 2)
+        {
+            return NULL;
+        }
+
+        nova = *capacidade * 2;
+    }
+
+    if (nova > SIZE_MAX / tamanho)
+    {
+        return NULL;
+    }
+
+    void *temporario = realloc(dados, nova * tamanho);
+
+    if (temporario != NULL)
+    {
+        *capacidade = nova;
+    }
+
+    return temporario;
+}
+
 // Ler a configuração dos sensores
-int ler_sensores(struct Sensor sensores[])
+int ler_sensores(struct Sensor **sensores)
 {
     FILE *ficheiro = fopen("sensores.csv", "r");
     char linha[TAM_LINHA];
     char campos[5][TAM_LINHA];
     int contador = 0;
+    size_t capacidade = 0;
     int estado;
 
     if (ficheiro == NULL)
@@ -129,8 +163,7 @@ int ler_sensores(struct Sensor sensores[])
         return 0;
     }
 
-    while (contador < MAX_SENSORES &&
-           (estado = ler_linha(ficheiro, linha)) != 0)
+    while ((estado = ler_linha(ficheiro, linha)) != 0)
     {
         struct Sensor sensor;
         char nome[20], extra;
@@ -148,8 +181,30 @@ int ler_sensores(struct Sensor sensores[])
             continue;
         }
 
+        if (contador == INT_MAX)
+        {
+            fprintf(stderr, "Aviso: memória insuficiente para os sensores\n");
+            fclose(ficheiro);
+            return 0;
+        }
+
+        if ((size_t)contador == capacidade)
+        {
+            struct Sensor *novo = aumentar_memoria(*sensores, &capacidade,
+                                                   sizeof(struct Sensor));
+
+            if (novo == NULL)
+            {
+                fprintf(stderr, "Aviso: memória insuficiente para os sensores\n");
+                fclose(ficheiro);
+                return 0;
+            }
+
+            *sensores = novo;
+        }
+
         strcpy(sensor.id, nome);
-        sensores[contador] = sensor;
+        (*sensores)[contador] = sensor;
         contador++;
     }
 
@@ -205,20 +260,99 @@ int ler_inteiro(char texto[], int *valor)
     return 1;
 }
 
-// Verificar se já existe uma leitura com o mesmo sensor e instante
-int verificar_duplicado(struct Leitura valores[], int contador,
+// Índice de leituras para procurar duplicados
+struct Indice
+{
+    size_t *posicoes;
+    size_t capacidade;
+};
+
+// Calcular a posição inicial de uma leitura no índice
+size_t calcular_posicao(int sensor, int instante, size_t capacidade)
+{
+    size_t chave = (size_t)(unsigned int)instante * 2654435761u
+                 + (size_t)sensor * 97u;
+
+    return chave % capacidade;
+}
+
+// Procurar uma posição livre ou a leitura correspondente
+size_t procurar_posicao(struct Indice *indice, struct Leitura valores[],
                         int sensor, int instante)
 {
-    for (int i = 0; i < contador; i++)
+    size_t pos = calcular_posicao(sensor, instante, indice->capacidade);
+
+    while (indice->posicoes[pos] != 0)
     {
+        size_t i = indice->posicoes[pos] - 1;
+
         if (valores[i].sensor == sensor &&
             valores[i].instante == instante)
         {
-            return 1;
+            break;
         }
+
+        pos = (pos + 1) % indice->capacidade;
     }
 
-    return 0;
+    return pos;
+}
+
+// Verificar se já existe uma leitura com o mesmo sensor e instante
+int verificar_duplicado(struct Leitura valores[], struct Indice *indice,
+                        int sensor, int instante)
+{
+    if (indice->capacidade == 0)
+    {
+        return 0;
+    }
+
+    size_t pos = procurar_posicao(indice, valores, sensor, instante);
+
+    return indice->posicoes[pos] != 0;
+}
+
+// Aumentar o índice de leituras e reorganizar as posições
+int aumentar_indice(struct Indice *indice, struct Leitura valores[],
+                    size_t contador)
+{
+    if (indice->capacidade != 0 && contador < indice->capacidade / 2)
+    {
+        return 1;
+    }
+
+    if (indice->capacidade > SIZE_MAX / 2)
+    {
+        return 0;
+    }
+
+    size_t capacidade = indice->capacidade == 0 ? 8 : indice->capacidade * 2;
+
+    if (capacidade > SIZE_MAX / sizeof(size_t))
+    {
+        return 0;
+    }
+
+    size_t *posicoes = calloc(capacidade, sizeof(size_t));
+
+    if (posicoes == NULL)
+    {
+        return 0;
+    }
+
+    free(indice->posicoes);
+    indice->posicoes = posicoes;
+    indice->capacidade = capacidade;
+
+    for (size_t i = 0; i < contador; i++)
+    {
+        size_t pos = procurar_posicao(indice, valores, valores[i].sensor,
+                                      valores[i].instante);
+
+        indice->posicoes[pos] = i + 1;
+    }
+
+    return 1;
 }
 
 // Pedir o nome do ficheiro de dados e abrir o ficheiro
@@ -256,25 +390,23 @@ FILE *abrir_dados(void)
 }
 
 // Ler a sequência de valores dos sensores
-int ler_valores(FILE *ficheiro, struct Leitura valores[],
+int ler_valores(FILE *ficheiro, struct Leitura **valores,
+                size_t *contador, size_t *capacidade, struct Indice *indice,
                 struct Sensor sensores[], int num_sensores)
 {
     char linha[TAM_LINHA];
     char campos[3][TAM_LINHA];
     char id[TAM_LINHA];
-    int contador = 0;
-    int total = 0;
     int estado;
 
     estado = ler_linha(ficheiro, linha);
 
     if (estado != 1 || strcmp(linha, "sensor,instante,valor") != 0)
     {
-        fprintf(stderr, "Erro: cabeçalho inválido no ficheiro de dados\n");
-        return -1;
+        return 0;
     }
 
-    while (total < MAX && (estado = ler_linha(ficheiro, linha)) != 0)
+    while ((estado = ler_linha(ficheiro, linha)) != 0)
     {
         if (estado == -1)
         {
@@ -318,13 +450,11 @@ int ler_valores(FILE *ficheiro, struct Leitura valores[],
             continue;
         }
 
-        if (verificar_duplicado(valores, contador, sensor, instante))
+        if (verificar_duplicado(*valores, indice, sensor, instante))
         {
             printf("Leitura duplicada\n");
             continue;
         }
-
-        total++;
 
         if (x < 0 || x > 1023)
         {
@@ -334,110 +464,156 @@ int ler_valores(FILE *ficheiro, struct Leitura valores[],
 
         float temp = converter_temperatura(x, sensores[sensor]);
 
-        if (validar_temperatura(temp, sensores[sensor]))
-        {
-            printf("[%s]: %.2f (t=%d)\n", sensores[sensor].id, temp, instante);
-        }
-        else
+        if (!validar_temperatura(temp, sensores[sensor]))
         {
             printf("Valor fora da gama\n");
             continue;
         }
 
-        valores[contador].sensor = sensor;
-        valores[contador].instante = instante;
-        valores[contador].valor = x;
-        valores[contador].temperatura = temp;
+        if (*contador == *capacidade)
+        {
+            struct Leitura *novo = aumentar_memoria(*valores, capacidade,
+                                                    sizeof(struct Leitura));
 
-        contador++;
+            if (novo == NULL)
+            {
+                fprintf(stderr, "Aviso: memória insuficiente para as leituras\n");
+                return -1;
+            }
+
+            *valores = novo;
+        }
+
+        if (!aumentar_indice(indice, *valores, *contador))
+        {
+            fprintf(stderr, "Aviso: memória insuficiente para as leituras\n");
+            return -1;
+        }
+
+        (*valores)[*contador].sensor = sensor;
+        (*valores)[*contador].instante = instante;
+        (*valores)[*contador].valor = x;
+        (*valores)[*contador].temperatura = temp;
+
+        size_t pos = procurar_posicao(indice, *valores, sensor, instante);
+        indice->posicoes[pos] = *contador + 1;
+
+        (*contador)++;
+
+        printf("[%s]: %.2f (t=%d)\n", sensores[sensor].id, temp, instante);
     }
 
-    return contador;
+    return 1;
 }
 
-// Calcular a temperatura máxima
-float calcular_maximo(float valores[], int contador)
+// Calcular a temperatura máxima de um sensor
+float calcular_maximo(struct Leitura valores[], size_t contador, int sensor)
 {
-    float max = valores[0];
+    float max = 0;
+    int encontrado = 0;
 
-    for (int i = 0; i < contador; i++)
+    for (size_t i = 0; i < contador; i++)
     {
-        if (valores[i] > max)
+        if (valores[i].sensor == sensor)
         {
-            max = valores[i];
+            float temp = valores[i].temperatura;
+
+            if (!encontrado || temp > max)
+            {
+                max = temp;
+                encontrado = 1;
+            }
         }
     }
 
     return max;
 }
 
-// Calcular a temperatura mínima
-float calcular_minimo(float valores[], int contador)
+// Calcular a temperatura mínima de um sensor
+float calcular_minimo(struct Leitura valores[], size_t contador, int sensor)
 {
-    float min = valores[0];
+    float min = 0;
+    int encontrado = 0;
 
-    for (int i = 0; i < contador; i++)
+    for (size_t i = 0; i < contador; i++)
     {
-        if (valores[i] < min)
+        if (valores[i].sensor == sensor)
         {
-            min = valores[i];
+            float temp = valores[i].temperatura;
+
+            if (!encontrado || temp < min)
+            {
+                min = temp;
+                encontrado = 1;
+            }
         }
     }
 
     return min;
 }
 
-// Calcular a temperatura média
-float calcular_media(float valores[], int contador)
+// Calcular a temperatura média de um sensor
+double calcular_media(struct Leitura valores[], size_t contador, int sensor)
 {
-    float soma = 0;
-    float media = 0;
+    double soma = 0;
+    double media = 0;
+    size_t n = 0;
 
-    for (int i = 0; i < contador; i++)
+    for (size_t i = 0; i < contador; i++)
     {
-        soma = soma + valores[i];
+        if (valores[i].sensor == sensor)
+        {
+            soma = soma + valores[i].temperatura;
+            n++;
+        }
     }
 
-    if (contador > 0)
+    if (n > 0)
     {
-        media = soma / contador;
+        media = soma / n;
     }
 
     return media;
 }
 
-// Calcular o desvio-padrão
-float calcular_desvio(float valores[], int contador)
+// Calcular o desvio-padrão de um sensor
+double calcular_desvio(struct Leitura valores[], size_t contador, int sensor)
 {
-    float media = calcular_media(valores, contador);
-    float desvio = 0;
-    float soma_quadrados = 0;
+    double media = calcular_media(valores, contador, sensor);
+    double desvio = 0;
+    double soma_quadrados = 0;
+    size_t n = 0;
 
-    for (int i = 0; i < contador; i++)
+    for (size_t i = 0; i < contador; i++)
     {
-        float temp = valores[i];
+        if (valores[i].sensor == sensor)
+        {
+            double temp = valores[i].temperatura;
 
-        soma_quadrados = soma_quadrados +
-                         (temp - media) * (temp - media);
+            soma_quadrados = soma_quadrados +
+                             (temp - media) * (temp - media);
+            n++;
+        }
     }
 
-    if (contador > 0)
+    if (n > 0)
     {
-        desvio = sqrt(soma_quadrados / contador);
+        desvio = sqrt(soma_quadrados / n);
     }
 
     return desvio;
 }
 
 // Encontrar o instante de uma determinada temperatura
-int procurar_instante(float temperaturas[], int instantes[],
-                      int contador, float temp)
+int procurar_instante(struct Leitura valores[], size_t contador,
+                      int sensor, float temp)
 {
-    for (int i = 0; i < contador; i++)
+    for (size_t i = 0; i < contador; i++)
     {
-        if (temperaturas[i] == temp)
+        if (valores[i].sensor == sensor &&
+            valores[i].temperatura == temp)
         {
-            return instantes[i];
+            return valores[i].instante;
         }
     }
 
@@ -445,12 +621,12 @@ int procurar_instante(float temperaturas[], int instantes[],
 }
 
 // Apresentar a lista de valores lidos
-void apresentar_valores(struct Leitura valores[], int contador,
+void apresentar_valores(struct Leitura valores[], size_t contador,
                         struct Sensor sensores[])
 {
     printf("\nLeituras registadas (sensor instante: valor -> temperatura):\n");
 
-    for (int i = 0; i < contador; i++)
+    for (size_t i = 0; i < contador; i++)
     {
         printf("%s %d: %3d -> %6.2f\n",
                sensores[valores[i].sensor].id,
@@ -461,45 +637,40 @@ void apresentar_valores(struct Leitura valores[], int contador,
 }
 
 // Apresentar as estatísticas de cada sensor
-void apresentar_estatisticas(struct Leitura valores[], int contador,
+void apresentar_estatisticas(struct Leitura valores[], size_t contador,
                              struct Sensor sensores[], int num_sensores)
 {
     for (int s = 0; s < num_sensores; s++)
     {
-        float temperaturas[MAX];
-        int instantes[MAX];
-        int n = 0;
+        size_t n = 0;
 
-        for (int i = 0; i < contador; i++)
+        for (size_t i = 0; i < contador; i++)
         {
             if (valores[i].sensor == s)
             {
-                temperaturas[n] = valores[i].temperatura;
-                instantes[n] = valores[i].instante;
-
                 n++;
             }
         }
 
         if (n > 0)
         {
-            float min = calcular_minimo(temperaturas, n);
-            float max = calcular_maximo(temperaturas, n);
-            float media = calcular_media(temperaturas, n);
-            float desvio = calcular_desvio(temperaturas, n);
+            float min = calcular_minimo(valores, contador, s);
+            float max = calcular_maximo(valores, contador, s);
+            double media = calcular_media(valores, contador, s);
+            double desvio = calcular_desvio(valores, contador, s);
 
             printf("\nSensor %s\n", sensores[s].id);
-            printf("Número de valores lidos: %d\n", n);
+            printf("Número de valores lidos: %zu\n", n);
             printf("Temperatura mínima: %9.2f\n", min);
             printf("Temperatura máxima: %9.2f\n", max);
             printf("Temperatura média: %10.2f\n", media);
             printf("Desvio-padrão: %14.2f\n", desvio);
 
             printf("Instante da temperatura mínima: %d\n",
-                   procurar_instante(temperaturas, instantes, n, min));
+                   procurar_instante(valores, contador, s, min));
 
             printf("Instante da temperatura máxima: %d\n",
-                   procurar_instante(temperaturas, instantes, n, max));
+                   procurar_instante(valores, contador, s, max));
         }
     }
 }
@@ -507,51 +678,92 @@ void apresentar_estatisticas(struct Leitura valores[], int contador,
 // Programa principal
 int main(int argc, char *argv[])
 {
-    struct Sensor sensores[MAX_SENSORES];
-    struct Leitura valores[MAX];
-    int contador = 0;
+    struct Sensor *sensores = NULL;
+    struct Leitura *valores = NULL;
+    struct Indice indice = {NULL, 0};
 
-    int num_sensores = ler_sensores(sensores);
+    size_t contador = 0;
+    size_t capacidade = 0;
+
+    int num_sensores = ler_sensores(&sensores);
 
     if (num_sensores == 0)
     {
+        free(sensores);
         return 1;
     }
 
-    FILE *ficheiro = NULL;
+    int ficheiros_abertos = 0;
+    int estado = 1;
 
-    if (argc > 1)
+    // Processar os ficheiros pela ordem dos argumentos
+    for (int i = 1; i < argc; i++)
     {
-        ficheiro = fopen(argv[1], "r");
+        FILE *ficheiro = fopen(argv[i], "r");
 
         if (ficheiro == NULL)
         {
-            printf("Ficheiro não encontrado\n");
+            fprintf(stderr, "Aviso: ficheiro %s não encontrado\n", argv[i]);
+            continue;
+        }
+
+        ficheiros_abertos++;
+
+        estado = ler_valores(ficheiro, &valores, &contador, &capacidade,
+                              &indice, sensores, num_sensores);
+
+        fclose(ficheiro);
+
+        if (estado == 0)
+        {
+            fprintf(stderr, "Aviso: cabeçalho inválido em %s\n", argv[i]);
+            continue;
+        }
+
+        if (estado == -1)
+        {
+            break;
         }
     }
 
-    if (ficheiro == NULL)
+    // Se não existir nenhum ficheiro indicado, pedir o nome
+    if (ficheiros_abertos == 0)
     {
-        ficheiro = abrir_dados();
-    }
+        FILE *ficheiro = abrir_dados();
 
-    if (ficheiro == NULL)
-    {
-        return 1;
-    }
+        if (ficheiro == NULL)
+        {
+            free(indice.posicoes);
+            free(valores);
+            free(sensores);
 
-    contador = ler_valores(ficheiro, valores, sensores, num_sensores);
+            return 1;
+        }
 
-    fclose(ficheiro);
+        estado = ler_valores(ficheiro, &valores, &contador, &capacidade,
+                              &indice, sensores, num_sensores);
 
-    if (contador == -1)
-    {
-        return 1;
+        fclose(ficheiro);
+
+        if (estado == 0)
+        {
+            fprintf(stderr, "Erro: cabeçalho inválido no ficheiro de dados\n");
+
+            free(indice.posicoes);
+            free(valores);
+            free(sensores);
+
+            return 1;
+        }
     }
 
     apresentar_valores(valores, contador, sensores);
 
     apresentar_estatisticas(valores, contador, sensores, num_sensores);
+
+    free(indice.posicoes);
+    free(valores);
+    free(sensores);
 
     return 0;
 }
