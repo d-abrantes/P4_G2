@@ -31,7 +31,7 @@ void estatisticas(int quant, struct esquema registos[], struct sistema sensores[
 int up_sensores(struct sistema sensores[], int *NUM_SENSORES);
 
 
-int main()
+int main(int argc, char *argv[])
 {
     int erro=0;
     char ficheiro[100];
@@ -53,12 +53,20 @@ int main()
             struct esquema registos[MAX_LEITURAS];
             while (erro==0)
             {
-                printf("Digite o nome do ficheiro de dados: ");
-            scanf("%99s", ficheiro);
+                if (argc > 1) 
+                {
+                    strcpy(ficheiro, argv[1]);
+                    printf("Ficheiro de leituras recebido: %s\n", argv[1]);
+                }
+                else 
+                {
+                    printf("Nome do ficheiro de leituras: ");
+                    scanf("%99s", ficheiro);
+                }
             int resultado=valores(&quant, sensores, registos, ficheiro, NUM_SENSORES);
             if(resultado==0)
             {
-                printf("Erro ao carregar os dados! Por favor insira novamente!\n");
+                printf("Ficheiro inexistente! Insira novamente");
             }
             else if(resultado==1)
             {
@@ -367,6 +375,7 @@ int up_sensores(struct sistema sensores[], int *NUM_SENSORES)
         {
             while(fgets(linha, sizeof(linha), f)!=NULL && quant<MAX_SENSORES)
             {
+                linha[strcspn(linha, "\r\n")] = '\0';
                 char nome[10];
                 char ganho[10];
                 char desvio[10];
@@ -490,3 +499,6 @@ int up_sensores(struct sistema sensores[], int *NUM_SENSORES)
         }
     }
 }
+        
+    
+
